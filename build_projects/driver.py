@@ -5,14 +5,16 @@ import json
 
 
 def build_driver_project(path, *args, **kwargs):
-    project_name = os.path.basename(os.path.abspath(path))
+    abs_path = os.path.abspath(path)
+    project_name = os.path.basename(abs_path)
     output_file = None
+    ext = kwargs.get("ext", "")
     include_dirs = []
     kvx_json_path = os.path.join(path, "kvx.json")
 
-    default_local_inc = os.path.join(path, "include")
+    default_local_inc = os.path.join(abs_path, "include")
     if os.path.isdir(default_local_inc):
-        include_dirs.append(default_local_inc)
+        include_dirs.append(os.path.normpath(default_local_inc))
 
     if os.path.exists(kvx_json_path):
         try:
@@ -23,19 +25,28 @@ def build_driver_project(path, *args, **kwargs):
                         project_name = cfg["name"].strip()
                     if isinstance(cfg.get("output_file"), str) and cfg["output_file"].strip():
                         output_file = cfg["output_file"].strip()
+                    if "ext" not in kwargs and isinstance(cfg.get("extension"), str):
+                        ext = cfg["extension"].strip()
                     if isinstance(cfg.get("includeDirs"), list):
                         for inc in cfg["includeDirs"]:
                             if isinstance(inc, str) and inc.strip():
                                 inc_str = inc.strip()
                                 resolved_inc = (
-                                    inc_str if os.path.isabs(inc_str) else os.path.join(path, inc_str)
+                                    inc_str if os.path.isabs(inc_str) else os.path.join(abs_path, inc_str)
                                 )
-                                if resolved_inc not in include_dirs:
-                                    include_dirs.append(resolved_inc)
+                                norm_inc = os.path.normpath(resolved_inc)
+                                if norm_inc not in include_dirs:
+                                    include_dirs.append(norm_inc)
         except Exception:
             pass
 
-    resolved_output = output_file if output_file else project_name.lower()
+    if ext and not ext.startswith("."):
+        ext = f".{ext}"
+
+    if output_file:
+        resolved_output = output_file
+    else:
+        resolved_output = f"{project_name.lower()}{ext}"
 
     print(f"Derleme başlatılıyor ({project_name} - Sürücü)...")
 
@@ -53,7 +64,7 @@ def build_driver_project(path, *args, **kwargs):
         return False
 
     sdk_inc = os.path.expanduser("~/.kuvix/sdk/include")
-    inc_flags = [f"-I{d}" for d in include_dirs]
+    inc_flags = [f"-I{sdk_inc}"] + [f"-I{d}" for d in include_dirs]
     obj_files = []
 
     # 1. Her bir .c dosyasını .o nesne dosyasına derle
@@ -70,7 +81,6 @@ def build_driver_project(path, *args, **kwargs):
             "-fno-stack-protector", "-fno-builtin",
             "-fno-asynchronous-unwind-tables",
             "-ffunction-sections", "-fdata-sections",
-            f"-I{sdk_inc}",
             *inc_flags,
             "-O2", "-Wall", "-Wextra",
             c_file, "-o", obj_file
@@ -84,13 +94,17 @@ def build_driver_project(path, *args, **kwargs):
         obj_files.append(obj_file)
 
     # 2. Linker ile çıktı dosyasını oluştur
+    ld_script = os.path.join(path, "linker.ld")
+    if not os.path.exists(ld_script):
+        print(f"Hata: Linker betiği bulunamadı -> {ld_script}")
+        return False
+
     target = (
         resolved_output
         if os.path.isabs(resolved_output)
         else os.path.join(path, resolved_output)
     )
     os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
-    ld_script = os.path.join(path, "linker.ld")
 
     ld_cmd = [
         "i686-elf-ld",
