@@ -1,5 +1,6 @@
 import os
 import json
+import shutil
 
 
 def create_new_project(path, name, version, author, output_file=None):
@@ -35,20 +36,25 @@ def create_new_project(path, name, version, author, output_file=None):
     default_sdk_include = os.path.join(os.path.expanduser(sdk_path), "include")
 
     if editor_mode in ["vscode", "code"]:
+        cc_path = (
+            shutil.which("x86_64-elf-gcc")
+            or shutil.which("gcc")
+            or "/usr/bin/gcc"
+        )
         c_cpp_properties_content = {
             "configurations": [
                 {
-                    "name": "KuvixOS-Driver",
+                    "name": "KuvixOS-Driver-x86_64",
                     "includePath": [
                         "${workspaceFolder}/**",
                         "${workspaceFolder}/include/**",
                         f"{default_sdk_include}/**"
                     ],
                     "defines": [],
-                    "compilerPath": "/usr/bin/i686-elf-gcc",
+                    "compilerPath": cc_path,
                     "cStandard": "c17",
                     "cppStandard": "c++17",
-                    "intelliSenseMode": "linux-gcc-x86"
+                    "intelliSenseMode": "linux-gcc-x64"
                 }
             ],
             "version": 4
@@ -56,28 +62,30 @@ def create_new_project(path, name, version, author, output_file=None):
         with open(os.path.join(vscode_dir, "c_cpp_properties.json"), "w", encoding="utf-8") as f:
             json.dump(c_cpp_properties_content, f, indent=4, ensure_ascii=False)
 
-    # 2. linker.ld (KDF Sürücü Linker Betiği)
-    linker_content = """ENTRY(driver_init)
+    # 2. linker.ld (x86_64 KDF Sürücü Linker Betiği)
+    linker_content = """OUTPUT_FORMAT("elf64-x86-64")
+ENTRY(driver_init)
 
 SECTIONS
 {
     . = 0x00000000;
 
-    .text : {
+    .text : ALIGN(16) {
         *(.text._start)
         *(.text*)
     }
 
-    .rodata : {
+    .rodata : ALIGN(16) {
         *(.rodata*)
     }
 
-    .data : {
+    .data : ALIGN(16) {
         *(.data*)
     }
 
-    .bss : {
+    .bss (NOLOAD) : ALIGN(16) {
         *(.bss*)
+        *(COMMON)
     }
 }
 """
@@ -155,11 +163,11 @@ void driver_exit(void) {
             "include",
             default_sdk_include
         ],
-        "compiler_flags": "-O2 -Wall -Wextra -m32 -ffreestanding -fno-pie -nostdlib",
-        "linker_flags": "-m elf_i386 -nostdlib -T linker.ld"
+        "compiler_flags": "-O2 -Wall -Wextra -m64 -mcmodel=kernel -mno-red-zone -ffreestanding -fno-pie -fno-stack-protector -nostdlib",
+        "linker_flags": "-m elf_x86_64 -nostdlib -T linker.ld"
     }
     with open(os.path.join(target_dir, "kvx.json"), "w", encoding="utf-8") as f:
         json.dump(kvx_json_data, f, indent=4, ensure_ascii=False)
 
-    print(f"Başarılı: '{name}' KDF sürücü projesi başarıyla oluşturuldu.")
+    print(f"Başarılı: '{name}' KDF sürücü projesi (x86_64) başarıyla oluşturuldu.")
     return True

@@ -2,6 +2,18 @@ import os
 import subprocess
 import glob
 import json
+import shlex
+
+
+def _pick_tool(candidates):
+    for cmd in candidates:
+        if os.path.isabs(cmd) and os.path.exists(cmd):
+            return cmd
+        for p in os.environ.get("PATH", "").split(os.pathsep):
+            full = os.path.join(p, cmd)
+            if os.path.isfile(full) and os.access(full, os.X_OK):
+                return full
+    return candidates[0]
 
 
 def build_driver_project(path, *args, **kwargs):
@@ -10,6 +22,8 @@ def build_driver_project(path, *args, **kwargs):
     output_file = None
     ext = kwargs.get("ext", "")
     include_dirs = []
+    compiler_flags = None
+    linker_flags = None
     kvx_json_path = os.path.join(path, "kvx.json")
 
     default_local_inc = os.path.join(abs_path, "include")
@@ -27,6 +41,14 @@ def build_driver_project(path, *args, **kwargs):
                         output_file = cfg["output_file"].strip()
                     if "ext" not in kwargs and isinstance(cfg.get("extension"), str):
                         ext = cfg["extension"].strip()
+                    if isinstance(cfg.get("compiler_flags"), str) and cfg["compiler_flags"].strip():
+                        compiler_flags = shlex.split(cfg["compiler_flags"].strip())
+                    elif isinstance(cfg.get("compiler_flags"), list):
+                        compiler_flags = [str(x) for x in cfg["compiler_flags"] if str(x).strip()]
+                    if isinstance(cfg.get("linker_flags"), str) and cfg["linker_flags"].strip():
+                        linker_flags = shlex.split(cfg["linker_flags"].strip())
+                    elif isinstance(cfg.get("linker_flags"), list):
+                        linker_flags = [str(x) for x in cfg["linker_flags"] if str(x).strip()]
                     if isinstance(cfg.get("includeDirs"), list):
                         for inc in cfg["includeDirs"]:
                             if isinstance(inc, str) and inc.strip():
@@ -48,13 +70,12 @@ def build_driver_project(path, *args, **kwargs):
     else:
         resolved_output = f"{project_name.lower()}{ext}"
 
-    print(f"Derleme başlatılıyor ({project_name} - Sürücü)...")
+    print(f"Derleme başlatılıyor ({project_name} - Sürücü [x86_64])...")
 
     src_dir = os.path.join(path, "src")
     build_dir = os.path.join(path, "build")
     os.makedirs(build_dir, exist_ok=True)
 
-    # Tüm .c dosyalarını bul (src/*.c ve alt klasörler)
     c_files = sorted(set(
         glob.glob(os.path.join(src_dir, "*.c")) +
         glob.glob(os.path.join(src_dir, "**/*.c"), recursive=True)
@@ -67,6 +88,20 @@ def build_driver_project(path, *args, **kwargs):
     inc_flags = [f"-I{sdk_inc}"] + [f"-I{d}" for d in include_dirs]
     obj_files = []
 
+    cc = _pick_tool(["x86_64-elf-gcc", "gcc"])
+    ld = _pick_tool(["x86_64-elf-ld", "ld"])
+
+    default_cc_flags = [
+        "-m64", "-mcmodel=kernel", "-mno-red-zone",
+        "-ffreestanding", "-fno-pic", "-fno-pie",
+        "-mno-sse", "-mno-mmx", "-mno-80387",
+        "-fno-stack-protector", "-fno-builtin",
+        "-fno-asynchronous-unwind-tables",
+        "-ffunction-sections", "-fdata-sections",
+        "-O2", "-Wall", "-Wextra", "-nostdlib"
+    ]
+    active_cc_flags = compiler_flags if compiler_flags is not None else default_cc_flags
+
     # 1. Her bir .c dosyasını .o nesne dosyasına derle
     for c_file in c_files:
         rel_path = os.path.relpath(c_file, src_dir)
@@ -74,15 +109,10 @@ def build_driver_project(path, *args, **kwargs):
         os.makedirs(os.path.dirname(obj_file), exist_ok=True)
 
         gcc_cmd = [
-            "i686-elf-gcc",
-            "-m32", "-march=i686", "-c",
-            "-ffreestanding", "-fno-pic", "-fno-pie",
-            "-mno-sse", "-mno-mmx", "-mno-80387",
-            "-fno-stack-protector", "-fno-builtin",
-            "-fno-asynchronous-unwind-tables",
-            "-ffunction-sections", "-fdata-sections",
+            cc,
+            "-c",
+            *active_cc_flags,
             *inc_flags,
-            "-O2", "-Wall", "-Wextra",
             c_file, "-o", obj_file
         ]
 
@@ -106,11 +136,16 @@ def build_driver_project(path, *args, **kwargs):
     )
     os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
 
-    ld_cmd = [
-        "i686-elf-ld",
-        "-m", "elf_i386",
+    default_ld_flags = [
+        "-m", "elf_x86_64",
         "-nostdlib",
-        "-T", ld_script,
+        "-T", ld_script
+    ]
+    active_ld_flags = linker_flags if linker_flags is not None else default_ld_flags
+
+    ld_cmd = [
+        ld,
+        *active_ld_flags,
         "-o", target
     ] + obj_files
 
