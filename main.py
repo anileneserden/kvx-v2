@@ -19,7 +19,7 @@ from build_projects.driver import build_driver_project
 from build_projects.command import build_command_project
 
 # Sürüm Bilgisi
-VERSION = "0.2.6"
+VERSION = "0.2.7"
 
 GREEN = "\033[92m"
 BOLD = "\033[1m"

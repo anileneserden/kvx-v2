@@ -1,7 +1,7 @@
 import os
 import json
 
-def create_new_project(path, name, version, author):
+def create_new_project(path, name, version, author, sdk_path=None):
     target_dir = os.path.abspath(os.path.join(path, name))
 
     if os.path.exists(target_dir):
@@ -17,16 +17,19 @@ def create_new_project(path, name, version, author):
     # 1. .vscode/c_cpp_properties.json
     config_path = os.path.expanduser("~/.kuvix/config.json")
     editor_mode = "none"
-    sdk_path = os.path.expanduser("~/.kuvix/sdk")
+    default_sdk_path = os.path.expanduser("~/.kuvix/sdk")
 
     if os.path.exists(config_path):
         try:
             with open(config_path, "r", encoding="utf-8") as f:
                 cfg = json.load(f)
                 editor_mode = cfg.get("default_editor", "none")
-                sdk_path = cfg.get("sdk_path", sdk_path)
+                default_sdk_path = cfg.get("sdk_path", default_sdk_path)
         except Exception:
             pass
+
+    if not sdk_path:
+        sdk_path = default_sdk_path
 
     if editor_mode in ["vscode", "code"]:
         c_cpp_properties_content = {
@@ -71,30 +74,7 @@ PHDRS
     with open(os.path.join(target_dir, "linker.ld"), "w", encoding="utf-8") as f:
         f.write(linker_content)
 
-    # 3. Makefile
-    makefile_content = f"""CC = gcc
-CFLAGS = -m32 -ffreestanding -fno-pie -fno-stack-protector -I{sdk_path}/include -Wall -Wextra
-LDFLAGS = -m32 -nostdlib -no-pie -T linker.ld
-
-TARGET = {name}
-SRC = src/main.c
-
-all: $(TARGET)
-
-$(TARGET): $(SRC) linker.ld
-\t$(CC) $(CFLAGS) $(SRC) $(LDFLAGS) -o $(TARGET)
-
-clean:
-\trm -f $(TARGET)
-
-install: $(TARGET)
-\tcp $(TARGET) /sys/bin/{name}
-\t@echo "{name} komutu /sys/bin/{name} konumuna yuklendi!"
-"""
-    with open(os.path.join(target_dir, "Makefile"), "w", encoding="utf-8") as f:
-        f.write(makefile_content)
-
-    # 4. src/main.c (Komut Şablonu)
+    # 3. src/main.c (Komut Şablonu)
     main_c_code = """#include <cmd_api.h>
 
 void main(int argc, char** argv, CmdAPI* api) {
@@ -130,7 +110,7 @@ void main(int argc, char** argv, CmdAPI* api) {
     with open(os.path.join(src_dir, "main.c"), "w", encoding="utf-8") as f:
         f.write(main_c_code)
 
-    # 5. kvx.json Manifest
+    # 4. kvx.json Manifest
     kvx_json_data = {
         "name": name,
         "type": "command",
