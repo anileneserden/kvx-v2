@@ -3,7 +3,7 @@ import json
 import shutil
 
 
-def create_new_project(path, name, version, author, output_file=None):
+def create_new_project(path, name, version, author, output_file=None, sdk_path=None):
     target_dir = os.path.abspath(os.path.join(path, name))
 
     if os.path.exists(target_dir):
@@ -22,18 +22,19 @@ def create_new_project(path, name, version, author, output_file=None):
     # 1. .vscode/c_cpp_properties.json
     config_path = os.path.expanduser("~/.kuvix/config.json")
     editor_mode = "none"
-    sdk_path = os.path.expanduser("~/.kuvix/sdk")
+    default_sdk_path = os.path.expanduser("~/.kuvix/sdk")
 
     if os.path.exists(config_path):
         try:
             with open(config_path, "r", encoding="utf-8") as f:
                 cfg = json.load(f)
                 editor_mode = cfg.get("default_editor", "none")
-                sdk_path = cfg.get("sdk_path", sdk_path)
+                default_sdk_path = cfg.get("sdk_path", default_sdk_path)
         except Exception:
             pass
 
-    default_sdk_include = os.path.join(os.path.expanduser(sdk_path), "include")
+    resolved_sdk_path = sdk_path if (isinstance(sdk_path, str) and sdk_path.strip()) else default_sdk_path
+    default_sdk_include = os.path.join(os.path.expanduser(resolved_sdk_path), "include")
 
     if editor_mode in ["vscode", "code"]:
         cc_path = (
