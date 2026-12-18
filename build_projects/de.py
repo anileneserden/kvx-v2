@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 
@@ -35,6 +36,22 @@ def resolve_output_name(target_dir, resolved_name):
     return resolved_name
 
 
+def _is_x86_64_build(data, target_arch, custom_cflags, custom_ldflags):
+    arch_str = (target_arch or "").lower()
+    json_cflags = (data or {}).get("compiler_flags", "") if data else ""
+    json_ldflags = (data or {}).get("linker_flags", "") if data else ""
+    combined = f"{arch_str} {json_cflags} {json_ldflags} {custom_cflags} {custom_ldflags}"
+    return any(tok in combined for tok in ("x86_64", "x64", "-m64", "elf_x86_64"))
+
+
+def _check_tools(tools):
+    missing = [t for t in tools if shutil.which(t) is None]
+    if missing:
+        print(f"Hata: Eksik derleme araçları: {', '.join(missing)}")
+        return False
+    return True
+
+
 def build_de_project(project_path, name, target_arch="i686", custom_cflags="", custom_ldflags="", run_make=True):
     target_dir = os.path.abspath(project_path)
 
@@ -42,19 +59,46 @@ def build_de_project(project_path, name, target_arch="i686", custom_cflags="", c
         print(f"Hata: '{target_dir}' dizini bulunamadı!")
         return False
 
+    data = _load_kvx_json(target_dir)
     resolved_name = resolve_project_name(target_dir, name)
     output_name = resolve_output_name(target_dir, resolved_name)
-    ldflags = custom_ldflags if custom_ldflags else "-m elf_i386 -T linker.ld --gc-sections -e _start -s"
+    is_64 = _is_x86_64_build(data, target_arch, custom_cflags, custom_ldflags)
+
+    if is_64:
+        as_cmd = "x86_64-elf-as" if shutil.which("x86_64-elf-as") else "as"
+        cc_cmd = "x86_64-elf-gcc" if shutil.which("x86_64-elf-gcc") else "gcc"
+        ld_cmd = "x86_64-elf-ld" if shutil.which("x86_64-elf-ld") else "ld"
+        as_flags = "--64"
+        base_cflags = (
+            "-m64 -mno-red-zone -std=gnu11 -c -ffreestanding -fno-pic -fno-pie "
+            "-mno-sse -mno-mmx -fno-stack-protector -fno-builtin -fno-asynchronous-unwind-tables "
+            "-ffunction-sections -fdata-sections -Wall -Wextra -Iinclude -I$(KUVIX_SDK_INC)"
+        )
+        default_ldflags = "-m elf_x86_64 -T linker.ld --gc-sections -e _start -s"
+    else:
+        as_cmd = "i686-elf-as"
+        cc_cmd = "i686-elf-gcc"
+        ld_cmd = "i686-elf-ld"
+        as_flags = "--32"
+        base_cflags = (
+            f"-m32 -Wa,--32 -march={target_arch} -std=gnu11 -c -ffreestanding -fno-pic -fno-pie "
+            "-mno-sse -mno-mmx -mno-80387 -fno-stack-protector -fno-builtin -fno-asynchronous-unwind-tables "
+            "-ffunction-sections -fdata-sections -Wall -Wextra -Iinclude -I$(KUVIX_SDK_INC)"
+        )
+        default_ldflags = "-m elf_i386 -T linker.ld --gc-sections -e _start -s"
+
+    ldflags = custom_ldflags if custom_ldflags else default_ldflags
+
+    if run_make and not _check_tools([as_cmd, cc_cmd, ld_cmd, "make"]):
+        return False
 
     makefile_content = f"""TARGET = {output_name}
 KUVIX_SDK_INC = $(HOME)/.kuvix/sdk/include
-AS = i686-elf-as
-CC = i686-elf-gcc
-LD = i686-elf-ld
+AS = {as_cmd}
+CC = {cc_cmd}
+LD = {ld_cmd}
 
-CFLAGS = -m32 -Wa,--32 -march={target_arch} -std=gnu11 -c -ffreestanding -fno-pic -fno-pie -mno-sse -mno-mmx -mno-80387 \\
-         -fno-stack-protector -fno-builtin -fno-asynchronous-unwind-tables \\
-         -ffunction-sections -fdata-sections -Wall -Wextra -Iinclude -I$(KUVIX_SDK_INC) {custom_cflags}
+CFLAGS = {base_cflags} {custom_cflags}
 
 LDFLAGS = {ldflags}
 
@@ -74,7 +118,7 @@ $(TARGET): $(OBJS)
 
 build/runtime/entry.o: src/runtime/entry.s
 \t@mkdir -p $(dir $@)
-\t$(AS) --32 $< -o $@
+\t$(AS) {as_flags} $< -o $@
 
 build/%.o: src/%.c
 \t@mkdir -p $(dir $@)

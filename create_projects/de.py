@@ -45,9 +45,9 @@ def create_new_project(path, name, version, author, output_file=None):
                         f"{sdk_path}/include/**"
                     ],
                     "defines": [],
-                    "compilerPath": "/usr/bin/i686-elf-gcc",
+                    "compilerPath": "/usr/bin/gcc",
                     "cStandard": "gnu11",
-                    "intelliSenseMode": "linux-gcc-x86"
+                    "intelliSenseMode": "linux-gcc-x64"
                 }
             ],
             "version": 4
@@ -56,42 +56,50 @@ def create_new_project(path, name, version, author, output_file=None):
             json.dump(c_cpp_properties_content, f, indent=4, ensure_ascii=False)
 
     # 2. linker.ld
-    linker_content = """ENTRY(_start)
+    linker_content = """OUTPUT_FORMAT("elf64-x86-64")
+OUTPUT_ARCH(i386:x86-64)
+ENTRY(_start)
 
 SECTIONS
 {
     . = 0x3000000;
 
-    .text : {
+    .text : ALIGN(4096) {
         *(.text._start)
         *(.text*)
     }
 
-    .rodata : {
+    .rodata : ALIGN(4096) {
         *(.rodata*)
     }
 
-    .data : {
+    .data : ALIGN(4096) {
         *(.data*)
     }
 
-    .bss : {
+    .bss : ALIGN(4096) {
         *(.bss*)
+        *(COMMON)
+    }
+
+    /DISCARD/ : {
+        *(.eh_frame)
+        *(.note.GNU-stack)
+        *(.comment)
     }
 }
 """
     with open(os.path.join(target_dir, "linker.ld"), "w", encoding="utf-8") as f:
         f.write(linker_content)
 
-    # 3. src/runtime/entry.s
+    # 3. src/runtime/entry.s (System V AMD64 ABI: ilk arguman RDI'de)
     entry_s_code = """.global _start
 .extern app_main
 
 .section .text._start
 _start:
-    pushl 4(%esp)
+    xor %rbp, %rbp
     call app_main
-    addl $4, %esp
 
 .loop:
     cli
@@ -101,7 +109,7 @@ _start:
     with open(os.path.join(runtime_dir, "entry.s"), "w", encoding="utf-8") as f:
         f.write(entry_s_code)
 
-    # 4. include/draw_text.h
+    # 4. include/draw_text.h (RIP-relative string adresi)
     h_draw_code = r"""#ifndef DRAW_TEXT_H
 #define DRAW_TEXT_H
 
@@ -111,10 +119,11 @@ _start:
 #define AUTO_STR(str_val) ({ \
     const char* __ptr; \
     __asm__ __volatile__ ( \
-        "call 1f\n\t" \
-        ".asciz \"" str_val "\"\n\t" \
+        "lea 1f(%%rip), %0\n\t" \
+        "jmp 2f\n\t" \
         "1:\n\t" \
-        "pop %0\n\t" \
+        ".asciz \"" str_val "\"\n\t" \
+        "2:\n\t" \
         : "=r"(__ptr) \
     ); \
     __ptr; \
@@ -654,8 +663,8 @@ void app_main(DE_API* api) {
         "sub_type": "kernel",
         "version": version,
         "author": author,
-        "compiler_flags": "-O2 -Wall -Wextra -m32 -ffreestanding",
-        "linker_flags": "-m elf_i386 -N -e _start -T linker.ld"
+        "compiler_flags": "-O2 -Wall -Wextra -m64 -ffreestanding -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-mmx -fno-stack-protector",
+        "linker_flags": "-m elf_x86_64 -N -e _start -T linker.ld"
     }
     with open(os.path.join(target_dir, "kvx.json"), "w", encoding="utf-8") as f:
         json.dump(kvx_json_data, f, indent=4, ensure_ascii=False)
