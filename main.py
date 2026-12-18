@@ -11,12 +11,14 @@ from create_projects.app_gui import create_new_project as create_app_gui_project
 from create_projects.login_screen import create_new_project as create_login_screen_project
 from create_projects.driver import create_new_project as create_driver_project
 from create_projects.command import create_new_project as create_command_project
+from create_projects.shell import create_new_project as create_shell_project
 
 from build_projects.de import build_de_project
 from build_projects.app_gui import build_app_gui_project
 from build_projects.login_screen import build_login_screen_project
 from build_projects.driver import build_driver_project
 from build_projects.command import build_command_project
+from build_projects.shell import build_shell_project
 
 # Sürüm Bilgisi
 VERSION = "0.2.9"
@@ -115,7 +117,7 @@ def interactive_menu(title, options):
 def run_create_flow(target_name=None, sdk_path=None):
     print_banner()
 
-    project_types = ["app-cli", "app-gui", "de", "login-screen", "driver", "command"]
+    project_types = ["app-cli", "app-gui", "de", "login-screen", "driver", "command", "shell"]
     selected_type = interactive_menu("Proje Türünü Seçin:", project_types)
 
     p_type = selected_type
@@ -147,6 +149,8 @@ def run_create_flow(target_name=None, sdk_path=None):
         create_driver_project(".", name, version, author, sdk_path=sdk_path)
     elif p_type == "command":
         create_command_project(".", name, version, author)
+    elif p_type == "shell":
+        create_shell_project(".", name, version, author)
     else:
         print(f"{RED}Hata: '{p_type}' tipi için henüz proje şablonu tanımlanmadı!{RESET}")
 
@@ -203,10 +207,6 @@ def main():
             if os.path.exists(build_dir):
                 shutil.rmtree(build_dir)
 
-            makefile_path = os.path.join(target_dir, "Makefile")
-            if os.path.exists(makefile_path):
-                os.remove(makefile_path)
-
             if output_file:
                 out_path = output_file if os.path.isabs(output_file) else os.path.join(target_dir, output_file)
                 if os.path.exists(out_path):
@@ -244,6 +244,8 @@ def main():
             build_driver_project(target_dir, project_name, sdk_path=sdk_path)
         elif p_type == "command":
             build_command_project(target_dir, project_name)
+        elif p_type == "shell":
+            build_shell_project(target_dir, project_name)
         else:
             print(f"{RED}Hata: '{p_type}' tipindeki projeler için derleyici bulunamadı!{RESET}")
 
