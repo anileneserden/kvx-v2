@@ -14,4 +14,3 @@ build/
 *.kef
 
 dist/
-*.spec
