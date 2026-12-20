@@ -56,49 +56,7 @@ def create_new_project(path, name, version, author, sdk_path=None, arch="x86_64"
         with open(os.path.join(vscode_dir, "c_cpp_properties.json"), "w", encoding="utf-8") as f:
             json.dump(c_cpp_properties_content, f, indent=4, ensure_ascii=False)
 
-    # 2. linker.ld (Harici Komut / Binary Linker Betiği)
-    if is_64bit:
-        linker_content = """ENTRY(main)
-SECTIONS
-{
-    . = 0x00800000;
-    .text : { *(.text .text.*) } :text
-    .rodata : { *(.rodata .rodata.*) } :rodata
-    .data : { *(.data .data.*) } :data
-    .bss : { *(COMMON) *(.bss .bss.*) } :bss
-}
-
-PHDRS
-{
-    text PT_LOAD FLAGS(5);    /* Read + Execute */
-    rodata PT_LOAD FLAGS(4);  /* Read-only */
-    data PT_LOAD FLAGS(6);    /* Read + Write */
-    bss PT_LOAD FLAGS(6);     /* Read + Write */
-}
-"""
-    else:
-        linker_content = """ENTRY(main)
-SECTIONS
-{
-    . = 0x00800000;
-    .text : { *(.text) } :text
-    .rodata : { *(.rodata) } :rodata
-    .data : { *(.data) } :data
-    .bss : { *(COMMON) *(.bss) } :bss
-}
-
-PHDRS
-{
-    text PT_LOAD FLAGS(5);    /* Read + Execute */
-    rodata PT_LOAD FLAGS(4);  /* Read-only */
-    data PT_LOAD FLAGS(6);    /* Read + Write */
-    bss PT_LOAD FLAGS(6);     /* Read + Write */
-}
-"""
-    with open(os.path.join(target_dir, "linker.ld"), "w", encoding="utf-8") as f:
-        f.write(linker_content)
-
-    # 3. src/main.c (Komut Şablonu)
+    # 2. src/main.c (Komut Şablonu)
     main_c_code = """#include <cmd_api.h>
 
 void main(int argc, char** argv, CmdAPI* api) {
@@ -134,7 +92,7 @@ void main(int argc, char** argv, CmdAPI* api) {
     with open(os.path.join(src_dir, "main.c"), "w", encoding="utf-8") as f:
         f.write(main_c_code)
 
-    # 4. kvx.json Manifest
+    # 3. kvx.json Manifest (linker.ld olmadan PIC/PIE veya freestanding bağlama)
     if is_64bit:
         kvx_json_data = {
             "name": name,
@@ -143,8 +101,8 @@ void main(int argc, char** argv, CmdAPI* api) {
             "arch": "x86_64",
             "version": version,
             "author": author,
-            "compiler_flags": "-m64 -ffreestanding -fno-pie -fno-stack-protector -mno-red-zone -Wall -Wextra",
-            "linker_flags": "-Wl,-m,elf_x86_64 -nostdlib -no-pie -T linker.ld"
+            "compiler_flags": "-m64 -ffreestanding -fPIE -fno-stack-protector -mno-red-zone -Wall -Wextra",
+            "linker_flags": "-nostdlib -pie -Wl,-e,main"
         }
     else:
         kvx_json_data = {
@@ -154,8 +112,8 @@ void main(int argc, char** argv, CmdAPI* api) {
             "arch": "i386",
             "version": version,
             "author": author,
-            "compiler_flags": "-m32 -ffreestanding -fno-pie -fno-stack-protector -Wall -Wextra",
-            "linker_flags": "-m32 -nostdlib -no-pie -T linker.ld"
+            "compiler_flags": "-m32 -ffreestanding -fno-stack-protector -Wall -Wextra",
+            "linker_flags": "-m32 -nostdlib -Wl,-e,main"
         }
 
     with open(os.path.join(target_dir, "kvx.json"), "w", encoding="utf-8") as f:

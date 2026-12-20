@@ -62,21 +62,34 @@ def build_command_project(
     )
 
     linker_path = os.path.join(target_dir, "linker.ld")
+    has_linker_script = os.path.exists(linker_path) and ("-T" in extra_ldflags or not extra_ldflags)
+
     src_path = os.path.join(target_dir, "src", "main.c")
     out_path = os.path.join(target_dir, name)
     sdk_inc = _resolve_sdk_include(os.path.expanduser("~/.kuvix/sdk/include"))
 
     if is_64bit:
         cc_cmd = _pick_tool("x86_64-elf-gcc", "gcc")
-        base_cflags = "-m64 -ffreestanding -fno-pie -fno-stack-protector -mno-red-zone -Wall -Wextra"
-        default_ldflags = "-nostdlib -no-pie -Wl,-m,elf_x86_64 -T linker.ld"
+        base_cflags = "-m64 -ffreestanding -fPIE -fno-stack-protector -mno-red-zone -Wall -Wextra"
+        default_ldflags = "-nostdlib -pie -Wl,-e,main"
     else:
         cc_cmd = _pick_tool("i686-elf-gcc", "gcc")
-        base_cflags = "-m32 -ffreestanding -fno-pie -fno-stack-protector -Wall -Wextra"
-        default_ldflags = "-m32 -nostdlib -no-pie -T linker.ld"
+        base_cflags = "-m32 -ffreestanding -fno-stack-protector -Wall -Wextra"
+        default_ldflags = "-m32 -nostdlib -Wl,-e,main"
 
-    # Eğer custom/json ldflags içinde -m elf_x86_64 gibi ld argümanı varsa gcc üzerinden -Wl,... ile vermek daha güvenli olur
-    ldflags = extra_ldflags if extra_ldflags else default_ldflags
+    if extra_ldflags:
+        ldflags = extra_ldflags
+    elif has_linker_script:
+        ldflags = (
+            "-nostdlib -no-pie -Wl,-m,elf_x86_64 -T linker.ld"
+            if is_64bit
+            else "-m32 -nostdlib -no-pie -T linker.ld"
+        )
+    else:
+        ldflags = default_ldflags
+
+    deps = "$(SRC)" + (" $(LDSCRIPT)" if has_linker_script else "")
+    ldscript_line = f"LDSCRIPT = {linker_path}\n" if has_linker_script else ""
 
     makefile_content = f"""CC = {cc_cmd}
 CFLAGS = {base_cflags} -I{sdk_inc} {extra_cflags}
@@ -84,11 +97,10 @@ LDFLAGS = {ldflags}
 
 TARGET = {out_path}
 SRC = {src_path}
-LDSCRIPT = {linker_path}
-
+{ldscript_line}
 all: $(TARGET)
 
-$(TARGET): $(SRC) $(LDSCRIPT)
+$(TARGET): {deps}
 \t$(CC) $(CFLAGS) $(SRC) $(LDFLAGS) -o $(TARGET)
 """
 
